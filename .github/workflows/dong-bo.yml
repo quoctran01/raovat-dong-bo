@@ -1,0 +1,73 @@
+# Đồng bộ tin từ nguoivietraovat.com sang raovat-eight.vercel.app mỗi ngày.
+#
+# Cần đặt trong Settings → Secrets and variables → Actions:
+#   IMPORT_TOKEN   (bắt buộc) trùng với IMPORT_TOKEN trên Vercel
+#   RAOVAT_URL     (tuỳ chọn) mặc định https://raovat-eight.vercel.app
+#
+# Chạy tay: tab Actions → "Dong bo tin" → Run workflow (có thể nhập số ngày).
+name: Dong bo tin
+
+on:
+  schedule:
+    # Mỗi giờ, phút 17 (tránh giờ chẵn GitHub hay quá tải). Có thể trễ vài phút.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Lấy tin bao nhiêu ngày gần nhất'
+        default: '2'
+      gui_lai:
+        description: 'Gửi lại cả tin không đổi (true/false)'
+        default: 'false'
+
+concurrency:
+  group: dong-bo
+  cancel-in-progress: false
+
+jobs:
+  dong-bo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install requests==2.32.5
+
+      # trang_thai.json nhớ tin nào đã gửi, để lần sau bỏ qua tin không đổi.
+      - name: Lấy trạng thái lần trước
+        uses: actions/cache/restore@v4
+        with:
+          path: trang_thai.json
+          key: trang-thai-${{ github.run_id }}
+          restore-keys: trang-thai-
+
+      - name: Đồng bộ
+        env:
+          IMPORT_TOKEN: ${{ secrets.IMPORT_TOKEN }}
+          RAOVAT_URL: ${{ secrets.RAOVAT_URL || 'https://raovat-eight.vercel.app' }}
+          PYTHONUNBUFFERED: '1'
+          TZ: America/Los_Angeles
+        run: |
+          ARGS="--days ${{ github.event.inputs.days || '2' }}"
+          if [ "${{ github.event.inputs.gui_lai }}" = "true" ]; then ARGS="$ARGS --gui-lai"; fi
+          python dong_bo.py $ARGS
+
+      - name: Lưu trạng thái
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: trang_thai.json
+          key: trang-thai-${{ github.run_id }}
+
+      - name: Lưu nhật ký lỗi
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ github.run_id }}
+          path: logs/
+          if-no-files-found: ignore
+          retention-days: 14

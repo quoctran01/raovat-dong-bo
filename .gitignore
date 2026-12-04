@@ -1,0 +1,4 @@
+.env
+trang_thai.json
+logs/
+__pycache__/
