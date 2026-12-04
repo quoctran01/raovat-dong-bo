@@ -41,6 +41,17 @@ from pathlib import Path
 
 import requests
 
+
+def hom_nay_my() -> dt.date:
+    """Ngày hiện tại theo giờ California — trang cũ ghi ngày đăng theo giờ này.
+    Không dùng ngày của máy chạy: máy ở Việt Nam đi trước California 15 tiếng."""
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo('America/Los_Angeles')).date()
+    except Exception:
+        # Thiếu dữ liệu múi giờ: lấy UTC-8 (giờ mùa đông), lệch tối đa 1 tiếng mùa hè
+        return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=8)).date()
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
@@ -176,17 +187,41 @@ S = requests.Session()
 S.headers.update({'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) raovat-dong-bo/1.0'})
 
 
+# Đường dự phòng: gọi thẳng IP máy chủ gốc (nằm sau Cloudflare), kèm header
+# Host. Dùng khi tên miền không vào được (Cloudflare chặn máy chủ GitHub, DNS
+# lỗi…). Phải đi HTTP thường: máy chủ gốc cắt ngang bắt tay HTTPS của Python.
+NGUON_IP = os.environ.get('NGUON_IP', '104.239.175.98').strip()
+QUA_IP = {'bat': os.environ.get('QUA_IP', '') == '1', 'loi_ten_mien': 0}
+
+
+def _get(url: str, qua_ip: bool) -> requests.Response:
+    if qua_ip and NGUON_IP:
+        return S.get(url.replace(NGUON, f'http://{NGUON_IP}', 1), timeout=45,
+                     headers={'Host': 'nguoivietraovat.com'}, allow_redirects=False)
+    return S.get(url, timeout=45)
+
+
 def tai(url: str, lan: int = 3) -> str | None:
     for i in range(lan):
+        qua_ip = QUA_IP['bat']
         try:
-            r = S.get(url, timeout=45)
-            if r.status_code == 200:
+            r = _get(url, qua_ip)
+            if r.status_code == 200 and 'nguoivietraovat' in r.text[:20000].lower():
                 r.encoding = 'utf-8'
                 return r.text
             if r.status_code == 404:
                 return None
-        except requests.RequestException:
-            pass
+            loi = f'HTTP {r.status_code}'
+        except requests.RequestException as e:
+            loi = type(e).__name__
+        # Tên miền hỏng liên tiếp vài lần thì chuyển hẳn sang IP gốc cho cả lượt chạy.
+        if not qua_ip and NGUON_IP:
+            QUA_IP['loi_ten_mien'] += 1
+            if QUA_IP['loi_ten_mien'] >= 3 and not QUA_IP['bat']:
+                QUA_IP['bat'] = True
+                print(f'  ! tên miền lỗi ({loi}), chuyển sang IP gốc {NGUON_IP}', flush=True)
+            if QUA_IP['bat']:
+                return tai(url, lan)      # thử lại ngay, lần này qua IP
         time.sleep(2 * (i + 1))
     return None
 
@@ -350,7 +385,12 @@ def main() -> int:
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--gui-lai', action='store_true')
     ap.add_argument('--khong-hinh', action='store_true')
+    ap.add_argument('--quet-het', action='store_true',
+                    help='quét hết các trang trong khoảng ngày, không dừng sớm khi gặp tin đã có')
+    ap.add_argument('--qua-ip', action='store_true', help='gọi thẳng IP gốc ngay từ đầu')
     a = ap.parse_args()
+    if a.qua_ip:
+        QUA_IP['bat'] = True
 
     base = os.environ.get('RAOVAT_URL', 'https://raovat-eight.vercel.app').rstrip('/')
     token = os.environ.get('IMPORT_TOKEN', '').strip()
@@ -376,11 +416,12 @@ def main() -> int:
             return 2
 
     tu_ngay = dt.date.fromisoformat(a.tu_ngay)
-    cutoff = max(tu_ngay, dt.date.today() - dt.timedelta(days=max(1, a.days) - 1))
+    hom_nay = hom_nay_my()
+    cutoff = max(tu_ngay, hom_nay - dt.timedelta(days=max(1, a.days) - 1))
     cids = [int(x) for x in a.cats.split(',') if x.strip()] or list(CAT_MAP)
-    print(f'Nguồn   : {NGUON}')
+    print(f'Nguồn   : {NGUON}{f"  (qua IP gốc {NGUON_IP})" if QUA_IP["bat"] else ""}')
     print(f'Đích    : {base}{"  (XEM TRƯỚC, không gửi)" if a.dry_run else ""}')
-    print(f'Khoảng  : từ {cutoff} tới nay, {len(cids)} mục\n')
+    print(f'Khoảng  : {cutoff} .. {hom_nay} (giờ California), {len(cids)} mục\n')
 
     # Trạng thái lần trước: mã tin -> dấu vân tay (đã gửi) hoặc 'bo:<lý do>' (đã bỏ qua)
     trang_thai = {}
@@ -391,7 +432,8 @@ def main() -> int:
     # 1. Trang danh sách
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
-        ket = list(ex.map(lambda c: quet_muc(c, cutoff, a.max_pages, da_co), cids))
+        dung_som = set() if a.quet_het else da_co
+        ket = list(ex.map(lambda c: quet_muc(c, cutoff, a.max_pages, dung_som), cids))
     ds, thay, cu = [], set(), 0
     for cid, rows in zip(cids, ket):
         for r in rows:
