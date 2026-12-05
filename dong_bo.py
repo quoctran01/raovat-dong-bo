@@ -62,7 +62,7 @@ LIST_URL = (NGUON + '/Classified/Search.aspx?catId={cid}&City=&State=&Country=&P
 DETAIL_BASE = NGUON + '/Classified/'
 TRANG_THAI = HERE / 'trang_thai.json'
 LOG_DIR = HERE / 'logs'
-SELLER = 'Người Việt Rao Vặt'
+SELLER = 'Góc Rao Vặt Việt'
 LO = 10                     # số tin mỗi lần gửi khi gửi ngay (máy chủ nhận tối đa 25)
 LO_RAI = 4                   # số tin mỗi lô khi rải đều (lô nhỏ cho mượt)
 
