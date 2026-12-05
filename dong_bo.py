@@ -63,7 +63,8 @@ DETAIL_BASE = NGUON + '/Classified/'
 TRANG_THAI = HERE / 'trang_thai.json'
 LOG_DIR = HERE / 'logs'
 SELLER = 'Người Việt Rao Vặt'
-LO = 10                     # số tin mỗi lần gửi (máy chủ nhận tối đa 25)
+LO = 10                     # số tin mỗi lần gửi khi gửi ngay (máy chủ nhận tối đa 25)
+LO_RAI = 4                   # số tin mỗi lô khi rải đều (lô nhỏ cho mượt)
 
 # cid bên trang cũ -> mã mục con bên trang mới (server/src/lib/taxonomy.js)
 CAT_MAP = {
@@ -388,6 +389,10 @@ def main() -> int:
     ap.add_argument('--quet-het', action='store_true',
                     help='quét hết các trang trong khoảng ngày, không dừng sớm khi gặp tin đã có')
     ap.add_argument('--qua-ip', action='store_true', help='gọi thẳng IP gốc ngay từ đầu')
+    ap.add_argument('--rai-phut', type=int, default=int(os.environ.get('RAI_PHUT', 50)),
+                    help='rải việc gửi đều trong bấy nhiêu phút tính từ lúc bắt đầu chạy '
+                         '(0 = gửi ngay một lượt)')
+    ap.add_argument('--lo', type=int, default=0, help='số tin mỗi lô (0 = tự chọn)')
     a = ap.parse_args()
     if a.qua_ip:
         QUA_IP['bat'] = True
@@ -492,34 +497,46 @@ def main() -> int:
                   f'{"$" + format(t["price"], ",") + t["unit"] if t["price"] else "thoả thuận"} | {len(t["imageUrls"])} hình')
         return 0
 
-    # 4. Gửi theo lô
+    # 4. Gửi — rải đều trong khoảng RAI phút để tránh dồn tải, trông tự nhiên hơn
     dem = {'them': 0, 'cap-nhat': 0, 'bo-qua': 0, 'loi': 0}
     loi_chi_tiet = []
     q = '?khongHinh=1' if a.khong_hinh else ''
-    for i in range(0, len(can_gui), LO):
-        lo = can_gui[i:i + LO]
-        body = {'ads': [{k: v for k, v in t.items() if k != '_fp'} for t in lo]}
+    rai_s = max(0, a.rai_phut) * 60
+    lo = a.lo if a.lo > 0 else (LO_RAI if rai_s else LO)
+    so_lo = (len(can_gui) + lo - 1) // lo
+    # Mốc phải gửi xong = lúc bắt đầu chạy + RAI phút (đã trừ phần crawl đã tiêu).
+    con_lai = max(0.0, (t0 + rai_s) - time.time()) if rai_s else 0.0
+    nghi = (con_lai / so_lo) if (rai_s and so_lo > 1) else 0.0
+    if nghi:
+        print(f'Rải {len(can_gui)} tin thành {so_lo} lô (mỗi lô {lo}), '
+              f'cách nhau ~{nghi / 60:.1f} phút, xong trong ~{con_lai / 60:.0f} phút.', flush=True)
+    for idx, i in enumerate(range(0, len(can_gui), lo)):
+        batch = can_gui[i:i + lo]
+        body = {'ads': [{k: v for k, v in t.items() if k != '_fp'} for t in batch]}
         for lan in range(3):
             try:
                 r = api.post(f'{base}/api/import/ads{q}', json=body, timeout=120)
                 if r.status_code == 200:
                     break
-                print(f'  ! lô {i // LO + 1}: {r.status_code} {r.text[:200]}')
+                print(f'  ! lô {idx + 1}: {r.status_code} {r.text[:200]}')
             except requests.RequestException as e:
-                print(f'  ! lô {i // LO + 1}: {e}')
+                print(f'  ! lô {idx + 1}: {e}')
             time.sleep(5 * (lan + 1))
         else:
-            dem['loi'] += len(lo)
+            dem['loi'] += len(batch)
             continue
-        fp = {t['sourceId']: t['_fp'] for t in lo}
+        fp = {t['sourceId']: t['_fp'] for t in batch}
         for kq in r.json().get('ketQua', []):
             dem[kq['ketQua']] = dem.get(kq['ketQua'], 0) + 1
             if kq['ketQua'] in ('them', 'cap-nhat', 'bo-qua'):
                 trang_thai[kq['sourceId']] = fp.get(kq['sourceId'])
             else:
                 loi_chi_tiet.append(kq)
-        print(f'  đã gửi {min(i + LO, len(can_gui))}/{len(can_gui)}', flush=True)
+        print(f'  đã gửi {min(i + lo, len(can_gui))}/{len(can_gui)}', flush=True)
         TRANG_THAI.write_text(json.dumps(trang_thai, ensure_ascii=False), encoding='utf-8')
+        # Nghỉ giữa các lô để rải đều (không nghỉ sau lô cuối).
+        if nghi and idx < so_lo - 1:
+            time.sleep(nghi)
 
     TRANG_THAI.write_text(json.dumps(trang_thai, ensure_ascii=False), encoding='utf-8')
     print(f'\nKết quả: thêm {dem["them"]}, cập nhật {dem["cap-nhat"]}, '
