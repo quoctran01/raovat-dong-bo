@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Đồng bộ tin rao từ nguoivietraovat.com sang trang mới (raovat-eight.vercel.app).
+Đồng bộ tin rao từ nguoivietraovat.com sang trang mới (gocraovatviet.com).
 
 Mỗi lần chạy:
   1. Đọc trang danh sách từng mục trên trang cũ, lấy tin đăng trong N ngày gần nhất.
@@ -21,7 +21,7 @@ Cách chạy (đứng trong thư mục này):
 Không bao giờ lấy tin đăng trước mốc TU_NGAY (mặc định 2026-12-04).
 
 Cấu hình đặt trong tệp .env cạnh script (xem .env.example):
-  RAOVAT_URL=https://raovat-eight.vercel.app
+  RAOVAT_URL=https://gocraovatviet.com
   IMPORT_TOKEN=<trùng với IMPORT_TOKEN trên Vercel>
   TU_NGAY=2026-12-04
 """
@@ -397,7 +397,7 @@ def main() -> int:
     if a.qua_ip:
         QUA_IP['bat'] = True
 
-    base = os.environ.get('RAOVAT_URL', 'https://raovat-eight.vercel.app').rstrip('/')
+    base = os.environ.get('RAOVAT_URL', 'https://gocraovatviet.com').rstrip('/')
     token = os.environ.get('IMPORT_TOKEN', '').strip()
     if not a.dry_run and not token:
         print('Thiếu IMPORT_TOKEN. Tạo tệp .env cạnh script (xem .env.example).')
