@@ -17,6 +17,10 @@ Cách chạy (đứng trong thư mục này):
   python dong_bo.py --cats 88,86       chỉ vài mục (cid bên trang cũ)
   python dong_bo.py --gui-lai          gửi lại cả tin không đổi
   python dong_bo.py --khong-hinh       không chuyển hình (chạy thử cho nhanh)
+  python dong_bo.py --bo-gio-nghi      chạy cả trong giờ nghỉ
+
+Giờ nghỉ: GIO_NGHI trong .env (mặc định 0-7 = 0h–7h sáng giờ California) thì
+không đồng bộ; lượt đang rải tin mà chạm giờ nghỉ cũng dừng, lượt sau gửi tiếp.
 
 Không bao giờ lấy tin đăng trước mốc TU_NGAY (mặc định 2026-12-04).
 
@@ -24,6 +28,7 @@ Cấu hình đặt trong tệp .env cạnh script (xem .env.example):
   RAOVAT_URL=https://gocraovatviet.com
   IMPORT_TOKEN=<trùng với IMPORT_TOKEN trên Vercel>
   TU_NGAY=2026-12-04
+  GIO_NGHI=0-7
 """
 from __future__ import annotations
 
@@ -51,6 +56,32 @@ def hom_nay_my() -> dt.date:
     except Exception:
         # Thiếu dữ liệu múi giờ: lấy UTC-8 (giờ mùa đông), lệch tối đa 1 tiếng mùa hè
         return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=8)).date()
+
+def gio_my() -> dt.datetime:
+    """Giờ hiện tại theo California (để tính giờ nghỉ)."""
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo('America/Los_Angeles'))
+    except Exception:
+        return dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=8)
+
+
+def doc_gio_nghi(s: str) -> tuple[int, int] | None:
+    """'0-7' -> (0, 7): nghỉ từ 0h đến trước 7h giờ California. Rỗng/'tat' = không nghỉ."""
+    m = re.fullmatch(r'\s*(\d{1,2})\s*-\s*(\d{1,2})\s*', s or '')
+    if not m:
+        return None
+    a, b = int(m.group(1)) % 24, int(m.group(2)) % 24
+    return (a, b) if a != b else None
+
+
+def dang_gio_nghi(nghi: tuple[int, int] | None) -> bool:
+    if not nghi:
+        return False
+    h = gio_my().hour
+    a, b = nghi
+    return a <= h < b if a < b else (h >= a or h < b)
+
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 sys.stderr.reconfigure(encoding='utf-8', errors='replace')
@@ -393,9 +424,17 @@ def main() -> int:
                     help='rải việc gửi đều trong bấy nhiêu phút tính từ lúc bắt đầu chạy '
                          '(0 = gửi ngay một lượt)')
     ap.add_argument('--lo', type=int, default=0, help='số tin mỗi lô (0 = tự chọn)')
+    ap.add_argument('--bo-gio-nghi', action='store_true',
+                    help='chạy cả trong giờ nghỉ (GIO_NGHI trong .env, mặc định 0-7 giờ California)')
     a = ap.parse_args()
     if a.qua_ip:
         QUA_IP['bat'] = True
+
+    gio_nghi = None if a.bo_gio_nghi else doc_gio_nghi(os.environ.get('GIO_NGHI', '0-7'))
+    if dang_gio_nghi(gio_nghi) and not a.dry_run:
+        print(f'Giờ nghỉ ({gio_nghi[0]}h–{gio_nghi[1]}h giờ California, bây giờ {gio_my():%H:%M}): '
+              f'không đồng bộ. Chạy tay bất chấp giờ nghỉ: python dong_bo.py --bo-gio-nghi')
+        return 0
 
     base = os.environ.get('RAOVAT_URL', 'https://gocraovatviet.com').rstrip('/')
     token = os.environ.get('IMPORT_TOKEN', '').strip()
@@ -511,6 +550,12 @@ def main() -> int:
         print(f'Rải {len(can_gui)} tin thành {so_lo} lô (mỗi lô {lo}), '
               f'cách nhau ~{nghi / 60:.1f} phút, xong trong ~{con_lai / 60:.0f} phút.', flush=True)
     for idx, i in enumerate(range(0, len(can_gui), lo)):
+        # Lượt chạy cuối ngày rải tin lấn sang giờ nghỉ: dừng, phần còn lại lượt sau gửi tiếp
+        # (tin chưa gửi chưa ghi vào trang_thai.json nên lần sau vẫn được chọn).
+        if idx and dang_gio_nghi(gio_nghi):
+            print(f'  Tới giờ nghỉ ({gio_my():%H:%M} giờ California): dừng, còn '
+                  f'{len(can_gui) - i} tin để lượt sau gửi.', flush=True)
+            break
         batch = can_gui[i:i + lo]
         body = {'ads': [{k: v for k, v in t.items() if k != '_fp'} for t in batch]}
         for lan in range(3):
