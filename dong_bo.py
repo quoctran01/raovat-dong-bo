@@ -124,7 +124,16 @@ CITIES_MAC_DINH = [
     'Phoenix, AZ', 'Minneapolis, MN', 'Toàn nước Mỹ',
 ]
 # Tên gọi khác -> thành phố trong danh sách
-BI_DANH = {'little saigon': 'Westminster, CA', 'bolsa': 'Westminster, CA'}
+BI_DANH = {'little saigon': 'Westminster, CA', 'bolsa': 'Westminster, CA',
+           'huntington beach': 'Westminster, CA', 'hb': 'Westminster, CA', 'midway city': 'Westminster, CA',
+           'phước lộc thọ': 'Westminster, CA', 'pl.thọ': 'Westminster, CA', 'stanton': 'Garden Grove, CA',
+           'buena park': 'Anaheim, CA', 'bellflower': 'Long Beach, CA', 'mountain view': 'San Jose, CA',
+           'milpitas': 'San Jose, CA', 'santa monica': 'Los Angeles, CA', 'downey': 'Los Angeles, CA',
+           # đường lớn khu Little Saigon (Nam Cali): quy về Westminster như "Bolsa"
+           'brookhurst': 'Westminster, CA', 'bushard': 'Westminster, CA',
+           'newland': 'Westminster, CA', 'hazard': 'Westminster, CA', 'trask': 'Westminster, CA'}
+# Viết tắt tên thành phố: xét TRƯỚC tên đầy đủ ("NHÀ G.G EUCLID/WESTMINSTER": Westminster ở đây là tên đường)
+VIET_TAT = {r'g\.\s?g\.?': 'Garden Grove, CA'}
 
 RE_PHONE = re.compile(r'(?<!\d)(?:\+?1[\s.\-–]?)?\(?([2-9]\d{2})\)?[\s.\-–]?(\d{3})[\s.\-–]?(\d{4})(?!\d)')
 RE_PRICE = re.compile(r'\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\s*(k\b)?\s*(/\s*(?:mo|month|tháng|th|wk|week|tuần|day|ngày|hr|hour|giờ)\b)?', re.I)
@@ -159,7 +168,9 @@ def thanh_chu(s: str) -> str:
 
 
 def cat_tieu_de(s: str, toi_da: int = 118) -> str:
-    s = re.sub(r'\s+', ' ', s).strip()
+    s = re.sub(r'\s+', ' ', s).replace('**', '').strip()
+    # Rác đầu tiêu đề: "*15 NĂM", "48 – 2007 TOYOTA", "11-30-2026 – CẦN THỢ"
+    s = re.sub(r'^(?:[^\w$]+|(?:\d{1,3}|\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?)\s*[–—-]\s+)+', '', s)
     if len(s) <= toi_da:
         return s
     cut = s[:toi_da]
@@ -203,13 +214,16 @@ def doan_thanh_pho(text: str, cities: list[str]) -> str:
     t = text or ''
     tl = t.lower()
     ten = sorted(((c.split(',')[0].strip(), c) for c in cities if ',' in c), key=lambda x: -len(x[0]))
+    for k, v in VIET_TAT.items():
+        if re.search(rf'(?<!\w){k}(?!\w)', tl) and v in cities:
+            return v
     for ngan, day_du in ten:
         if re.search(rf'(?<!\w){re.escape(ngan)}(?!\w)', t, re.I):
             return day_du
     for k, v in BI_DANH.items():
-        if k in tl and v in cities:
+        if re.search(rf'(?<!\w){re.escape(k)}(?!\w)', tl) and v in cities:
             return v
-    return 'Toàn nước Mỹ' if 'Toàn nước Mỹ' in cities else cities[-1]
+    return ''          # không rõ ở đâu: để trống (web cho tin nhập về để trống), không gán "Toàn nước Mỹ"
 
 
 # --------------------------------------------------------------------------- #
@@ -343,7 +357,7 @@ def dung_tin(d: dict, cities: list[str]) -> tuple[dict | None, str]:
         return None, 'muc-chua-ho-tro'
 
     tieu_de = d['tieu_de'].strip()
-    mo_ta = d['mo_ta'].strip()
+    mo_ta = d['mo_ta'].replace('**', '').strip()
 
     phone = tim_so_dien_thoai(d['phone_div'], mo_ta, tieu_de)
     if not phone:
