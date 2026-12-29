@@ -26,7 +26,10 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatt
 # Chay duoi tai khoan hien tai, khong can mat khau (chi chay khi da dang nhap).
 $principal = New-ScheduledTaskPrincipal -UserId ("{0}\{1}" -f $env:USERDOMAIN, $env:USERNAME) -LogonType Interactive -RunLevel Limited
 
-$action = New-ScheduledTaskAction -Execute $Bat -WorkingDirectory $ThuMuc
+# Chay qua chay_an.vbs de khong hien cua so cmd
+$Vbs = Join-Path $ThuMuc 'chay_an.vbs'
+if (-not (Test-Path $Vbs)) { throw ("Khong thay {0}" -f $Vbs) }
+$action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('"{0}" chay_hang_ngay.bat' -f $Vbs) -WorkingDirectory $ThuMuc
 
 Register-ScheduledTask -TaskName $TenTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 
