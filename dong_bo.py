@@ -442,7 +442,10 @@ def main() -> int:
     # Kiểm mã và lấy danh sách thành phố từ trang mới
     cities = CITIES_MAC_DINH
     try:
-        meta = requests.get(f'{base}/api/meta', timeout=30).json()
+        r_meta = api.get(f'{base}/api/import/meta', timeout=30)
+        if r_meta.status_code == 404:  # máy chủ cũ chưa có tuyến này
+            r_meta = requests.get(f'{base}/api/meta', timeout=30)
+        meta = r_meta.json()
         cities = meta.get('cities') or cities
     except Exception as e:
         print(f'(không lấy được /api/meta, dùng danh sách thành phố có sẵn: {e})')
