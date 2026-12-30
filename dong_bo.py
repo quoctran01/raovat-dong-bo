@@ -570,9 +570,11 @@ def main() -> int:
         fp = {t['sourceId']: t['_fp'] for t in batch}
         for kq in r.json().get('ketQua', []):
             dem[kq['ketQua']] = dem.get(kq['ketQua'], 0) + 1
-            if kq['ketQua'] in ('them', 'cap-nhat', 'bo-qua'):
+            # 'trung' (web đã có tin y hệt) cũng ghi nhớ, để lượt sau không gửi lại
+            # và không đẩy tin cũ lên đầu mỗi tiếng.
+            if kq['ketQua'] in ('them', 'cap-nhat', 'bo-qua', 'trung'):
                 trang_thai[kq['sourceId']] = fp.get(kq['sourceId'])
-            else:
+            if kq['ketQua'] not in ('them', 'cap-nhat', 'bo-qua'):
                 loi_chi_tiet.append(kq)
         print(f'  đã gửi {min(i + lo, len(can_gui))}/{len(can_gui)}', flush=True)
         TRANG_THAI.write_text(json.dumps(trang_thai, ensure_ascii=False), encoding='utf-8')
@@ -582,7 +584,7 @@ def main() -> int:
 
     TRANG_THAI.write_text(json.dumps(trang_thai, ensure_ascii=False), encoding='utf-8')
     print(f'\nKết quả: thêm {dem["them"]}, cập nhật {dem["cap-nhat"]}, '
-          f'bỏ qua {dem["bo-qua"]}, lỗi {dem["loi"]}')
+          f'trùng {dem.get("trung", 0)}, bỏ qua {dem["bo-qua"]}, lỗi {dem["loi"]}')
     if loi_chi_tiet:
         out = LOG_DIR / f'loi-{stamp}.json'
         out.write_text(json.dumps(loi_chi_tiet, ensure_ascii=False, indent=1), encoding='utf-8')
